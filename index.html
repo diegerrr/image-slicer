@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pro Image Slicer & Zipper</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 900px; margin: 20px auto; padding: 20px; background: #f0f2f5; color: #333; }
+        .controls { background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 20px; }
+        .control-group { display: flex; flex-direction: column; }
+        label { font-weight: 600; margin-bottom: 8px; font-size: 0.85rem; color: #555; }
+        input { padding: 10px; border: 1px solid #ddd; border-radius: 6px; outline: none; transition: border 0.2s; }
+        input:focus { border-color: #007bff; }
+        .actions { grid-column: 1 / -1; display: flex; gap: 10px; margin-top: 10px; }
+        button { flex: 1; padding: 12px; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; transition: opacity 0.2s; }
+        .btn-slice { background: #007bff; color: white; }
+        .btn-zip { background: #28a745; color: white; display: none; } /* Hidden until slices exist */
+        button:hover { opacity: 0.9; }
+        #output { display: grid; gap: 15px; margin-top: 30px; justify-content: center; }
+        .slice-card { background: white; padding: 8px; border-radius: 4px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); text-align: center; }
+        canvas { max-width: 100%; height: auto; border-radius: 2px; }
+        .download-label { display: block; margin-top: 5px; font-size: 11px; color: #007bff; text-decoration: none; }
+    </style>
+</head>
+<body>
+
+    <h2 style="text-align: center;">Image Grid Slicer</h2>
+    
+    <div class="controls">
+        <div class="control-group">
+            <label>1. Select Image</label>
+            <input type="file" id="imageInput" accept="image/*">
+        </div>
+        <div class="control-group">
+            <label>2. Columns (X)</label>
+            <input type="number" id="cols" value="3" min="1">
+        </div>
+        <div class="control-group">
+            <label>3. Rows (Y)</label>
+            <input type="number" id="rows" value="3" min="1">
+        </div>
+        <div class="control-group">
+            <label>4. Overlap (%)</label>
+            <input type="number" id="overlap" value="0" min="0" max="50">
+        </div>
+        
+        <div class="actions">
+            <button class="btn-slice" onclick="sliceImage()">Slice Image</button>
+            <button id="zipBtn" class="btn-zip" onclick="downloadAllAsZip()">Download All (.ZIP)</button>
+        </div>
+    </div>
+
+    <div id="output"></div>
+
+    <script>
+        let generatedCanvases = [];
+
+        async function sliceImage() {
+            const input = document.getElementById('imageInput');
+            const output = document.getElementById('output');
+            const zipBtn = document.getElementById('zipBtn');
+            const overlapPct = parseFloat(document.getElementById('overlap').value) / 100;
+            const cols = parseInt(document.getElementById('cols').value);
+            const rows = parseInt(document.getElementById('rows').value);
+
+            if (!input.files[0]) return alert("Please upload an image first, Diego.");
+
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                const img = new Image();
+                img.onload = function() {
+                    output.innerHTML = '';
+                    generatedCanvases = []; 
+                    output.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+
+                    const sw = img.width / cols;
+                    const sh = img.height / rows;
+                    const overlapX = sw * overlapPct;
+                    const overlapY = sh * overlapPct;
+
+                    for (let y = 0; y < rows; y++) {
+                        for (let x = 0; x < cols; x++) {
+                            const canvas = document.createElement('canvas');
+                            const ctx = canvas.getContext('2d');
+
+                            const sx = (x * sw) - (overlapX / 2);
+                            const sy = (y * sh) - (overlapY / 2);
+                            const sWidth = sw + overlapX;
+                            const sHeight = sh + overlapY;
+
+                            canvas.width = sWidth;
+                            canvas.height = sHeight;
+
+                            // Draw image with calculated offset
+                            ctx.drawImage(img, sx, sy, sWidth, sHeight, 0, 0, sWidth, sHeight);
+
+                            const container = document.createElement('div');
+                            container.className = 'slice-card';
+                            container.appendChild(canvas);
+                            
+                            const label = document.createElement('span');
+                            label.className = 'download-label';
+                            label.innerText = `Tile_${x}_${y}`;
+                            container.appendChild(label);
+
+                            output.appendChild(container);
+                            
+                            // Store for zipping
+                            generatedCanvases.push({
+                                blob: canvas.toDataURL('image/png'),
+                                name: `slice_${x}_${y}.png`
+                            });
+                        }
+                    }
+                    zipBtn.style.display = 'block';
+                };
+                img.src = event.target.result;
+            };
+            reader.readAsDataURL(input.files[0]);
+        }
+
+        function downloadAllAsZip() {
+            const zip = new JSZip();
+            const imgFolder = zip.folder("slices");
+
+            generatedCanvases.forEach(item => {
+                // Remove the data URL prefix to get just the base64 string
+                const imageData = item.blob.split(',')[1];
+                imgFolder.file(item.name, imageData, {base64: true});
+            });
+
+            zip.generateAsync({type:"blob"}).then(function(content) {
+                const link = document.createElement('a');
+                link.href = URL.createObjectURL(content);
+                link.download = "image_slices.zip";
+                link.click();
+            });
+        }
+    </script>
+</body>
+</html>
